@@ -26,7 +26,8 @@ public enum PDFWriterError: Error {
     case cannotEncodePage
 }
 
-/// Writes one image per page under the invisible text of the page: a color page as a JPEG, a gray page as 16 lossless gray levels or as a JPEG, whichever is smaller.
+/// Writes one image per page under the invisible text of the page, without loss or as a JPEG, whichever is smaller:
+/// a gray page in 16 gray levels, a color page in those and the few colors of the page.
 public struct PDFWriter: Sendable {
     private let context: CIContext
     private let sizing = PageSizing()
@@ -130,7 +131,7 @@ public struct PDFWriter: Sendable {
         return scaled.cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
     }
 
-    /// Text on white paper is smaller in 16 gray levels, without the ringing of a JPEG around the letters; pictures are smaller as a JPEG.
+    /// Text on white paper is smaller in a few levels and colors, without the ringing of a JPEG around the letters; pictures are smaller as a JPEG.
     private func encoded(_ image: CIImage, look: PageLook) throws -> CGImage {
         let gray = look == .gray
         let space = gray ? CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)! : CGColorSpace(name: CGColorSpace.sRGB)!
@@ -138,8 +139,20 @@ public struct PDFWriter: Sendable {
             throw PDFWriterError.cannotEncodePage
         }
         let jpeg = try jpeg(pixels)
-        guard gray, let levels = sixteenLevels(of: pixels, space: space), embeddedSize(of: levels) < embeddedSize(of: jpeg) else { return jpeg }
-        return levels
+        guard let lossless = gray ? sixteenLevels(of: pixels, space: space) : paletted(pixels, space: space),
+              embeddedSize(of: lossless) < embeddedSize(of: jpeg) else { return jpeg }
+        return lossless
+    }
+
+    /// The color image with one byte per pixel, which the PDF stores as it is, compressed without loss.
+    private func paletted(_ pixels: CGImage, space: CGColorSpace) -> CGImage? {
+        guard pixels.bitsPerPixel == 32, pixels.bitmapInfo.intersection(.byteOrderMask).isEmpty,
+              [.premultipliedLast, .last, .noneSkipLast].contains(pixels.alphaInfo),
+              let data = pixels.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return nil }
+        let palette = PagePalette(pixels: bytes, width: pixels.width, height: pixels.height, bytesPerRow: pixels.bytesPerRow)
+        guard let indexed = CGColorSpace(indexedBaseSpace: space, last: palette.table.count / 3 - 1, colorTable: palette.table),
+              let provider = CGDataProvider(data: Data(palette.indexes) as CFData) else { return nil }
+        return CGImage(width: pixels.width, height: pixels.height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: pixels.width, space: indexed, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     /// The gray image with 4 bits per pixel, which the PDF stores as it is, compressed without loss.

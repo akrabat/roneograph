@@ -95,14 +95,31 @@ struct PDFWriterTests {
         #expect(levels.range(of: Data("/DCTDecode".utf8)) == nil)
     }
 
-    @Test func writesAColorPageAndAGrayPictureAsJPEG() throws {
-        let color = try PDFWriter(context: context).data(pages: [PDFPageContent(image: whitePaper(SyntheticPage().render()), look: .color)], title: "", defaultPaper: .a4)
-        #expect(color.range(of: Data("/DCTDecode".utf8)) != nil)
+    @Test func writesAColorPageOfTextInItsGraysAndColorsWithoutLoss() throws {
+        let page = PageCleaner(context: context).render(SyntheticPage(stamp: true).render(), analysis: .sample, look: .color)
+        let data = try PDFWriter(context: context).data(pages: [PDFPageContent(image: page, look: .color)], title: "", defaultPaper: .a4)
+        #expect(data.range(of: Data("/Indexed".utf8)) != nil)
+        #expect(data.range(of: Data("/DCTDecode".utf8)) == nil)
 
+        let size = Paper.a4.size, source = SyntheticPage.size
+        let rendered = try colorPixels(ofFirstPageOf: data)
+        func pixel(_ x: CGFloat, _ y: CGFloat) -> [UInt8] {
+            let offset = (Int((1 - y / source.height) * size.height) * Int(size.width) + Int(x / source.width * size.width)) * 4
+            return Array(rendered[offset..<(offset + 3)])
+        }
+        let stamp = pixel(520, 165), paper = pixel(630, 165), ink = pixel(420, 80)
+        #expect(stamp[0] > 170 && stamp[1] < 90 && stamp[2] < 100, "stamp \(stamp)")
+        #expect(paper == [255, 255, 255], "paper \(paper)")
+        #expect(ink.allSatisfy { $0 < 40 }, "ink \(ink)")
+    }
+
+    @Test(arguments: [PageLook.gray, .color])
+    func writesAPictureAsJPEG(look: PageLook) throws {
         let noise = CIFilter(name: "CIRandomGenerator")!.outputImage!.applyingGaussianBlur(sigma: 6).cropped(to: CGRect(x: 0, y: 0, width: 1240, height: 1754))
-        let picture = try PDFWriter(context: context).data(pages: [PDFPageContent(image: noise, look: .gray)], title: "", defaultPaper: .a4)
+        let picture = try PDFWriter(context: context).data(pages: [PDFPageContent(image: noise, look: look)], title: "", defaultPaper: .a4)
         #expect(picture.range(of: Data("/DCTDecode".utf8)) != nil)
         #expect(picture.range(of: Data("/BitsPerComponent 4".utf8)) == nil)
+        #expect(picture.range(of: Data("/Indexed".utf8)) == nil)
     }
 
     @Test func keepsAFaintMarkOnAGrayPageOfText() throws {
@@ -235,7 +252,18 @@ struct PDFWriterTests {
         let dictionary = try #require(CGPDFStreamGetDictionary(image))
         #expect(CGPDFDictionaryGetInteger(dictionary, "Width", &width) && CGPDFDictionaryGetInteger(dictionary, "Height", &height))
         var pixels = [UInt8](repeating: 0, count: width * height)
-        if format == .raw {
+        var bits: CGPDFInteger = 0
+        #expect(CGPDFDictionaryGetInteger(dictionary, "BitsPerComponent", &bits))
+        if format == .raw, bits == 8 {
+            var space: CGPDFArrayRef?, table: CGPDFStringRef?
+            #expect(CGPDFDictionaryGetArray(dictionary, "ColorSpace", &space))
+            #expect(space.map { CGPDFArrayGetString($0, 3, &table) } == true)
+            let colors = try #require(table.flatMap { CGPDFStringGetBytePtr($0) }), indexes = [UInt8](bytes)
+            for index in pixels.indices {
+                let color = colors + Int(indexes[index]) * 3
+                pixels[index] = UInt8((Int(color[0]) * 299 + Int(color[1]) * 587 + Int(color[2]) * 114 + 500) / 1000)
+            }
+        } else if format == .raw {
             let packed = [UInt8](bytes), row = (width + 1) / 2
             for y in 0..<height {
                 for x in 0..<width {
@@ -251,7 +279,7 @@ struct PDFWriterTests {
         return (pixels, width, height)
     }
 
-    /// Components of the ICC profile of the image on the first page.
+    /// Components of the ICC profile of the image on the first page, or of the colors it indexes.
     private func componentCount(ofImageOnFirstPageOf data: Data) throws -> Int? {
         let document = try #require(CGPDFDocument(CGDataProvider(data: data as CFData)!))
         defer { withExtendedLifetime(document) {} }
@@ -268,9 +296,10 @@ struct PDFWriterTests {
             return colorSpace == nil
         }, nil)
 
-        var array: CGPDFArrayRef?, profile: CGPDFStreamRef?, count: CGPDFInteger = 0
-        guard CGPDFObjectGetValue(try #require(colorSpace), .array, &array), let array,
-              CGPDFArrayGetStream(array, 1, &profile), let profile,
+        var array: CGPDFArrayRef?, base: CGPDFArrayRef?, profile: CGPDFStreamRef?, count: CGPDFInteger = 0
+        guard CGPDFObjectGetValue(try #require(colorSpace), .array, &array), var array else { return nil }
+        if CGPDFArrayGetArray(array, 1, &base), let base { array = base }
+        guard CGPDFArrayGetStream(array, 1, &profile), let profile,
               CGPDFDictionaryGetInteger(try #require(CGPDFStreamGetDictionary(profile)), "N", &count) else { return nil }
         return count
     }
@@ -278,6 +307,18 @@ struct PDFWriterTests {
     /// The page as the cleanup leaves it: white where the paper is.
     private func whitePaper(_ page: CIImage) -> CIImage {
         PageCleaner(context: context).render(page, analysis: .sample, look: .gray)
+    }
+
+    /// Red, green, blue and an unused byte for each point of the first page, row 0 at the top.
+    private func colorPixels(ofFirstPageOf data: Data) throws -> [UInt8] {
+        let page = try #require(CGPDFDocument(CGDataProvider(data: data as CFData)!)?.page(at: 1))
+        let box = page.getBoxRect(.mediaBox)
+        let width = Int(box.width), height = Int(box.height)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let bitmap = try #require(CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        bitmap.interpolationQuality = .none
+        bitmap.drawPDFPage(page)
+        return pixels
     }
 
     private func pixels(ofFirstPageOf data: Data) throws -> [UInt8] {
