@@ -98,11 +98,13 @@ public struct PDFWriter: Sendable {
 
     /// Stretches each line over the box where it was read, so a selection covers the printed words.
     private func drawInvisibly(_ lines: [TextLine], in pdf: CGContext, font: CTFont, pageSize: CGSize) {
+        // Without ligatures: readers other than Apple's cannot turn the glyph of "fi" back into its letters.
+        let attributes = [NSAttributedString.Key(kCTFontAttributeName as String): font, NSAttributedString.Key(kCTLigatureAttributeName as String): 0] as [NSAttributedString.Key: Any]
         pdf.saveGState()
         pdf.setTextDrawingMode(.invisible)
         for line in lines where !line.text.isEmpty {
             let frame = CGRect(x: line.frame.minX * pageSize.width, y: (1 - line.frame.maxY) * pageSize.height, width: line.frame.width * pageSize.width, height: line.frame.height * pageSize.height)
-            let text = CTLineCreateWithAttributedString(NSAttributedString(string: line.text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]))
+            let text = CTLineCreateWithAttributedString(NSAttributedString(string: line.text, attributes: attributes))
             var ascent: CGFloat = 0, descent: CGFloat = 0
             let width = CTLineGetTypographicBounds(text, &ascent, &descent, nil)
             guard width > 0, ascent + descent > 0 else { continue }

@@ -150,6 +150,12 @@ struct PDFWriterTests {
         #expect(abs(bounds.midY - expected.midY) < expected.height / 2)
     }
 
+    @Test func writesTheLettersOfALigatureOneByOne() throws {
+        let line = TextLine(text: "office", frame: CGRect(x: 0.1, y: 0.2, width: 0.2, height: 0.02))
+        let data = try PDFWriter(context: context).data(pages: [PDFPageContent(image: SyntheticPage().render(), look: .gray, text: [line])], title: "", defaultPaper: .a4)
+        #expect(try glyphCount(onFirstPageOf: data) == 6)
+    }
+
     @Test func embedsOneFontForTextOfEverySizeOnEveryPage() throws {
         let lines = (0..<200).map { TextLine(text: "Line \($0) of the invoice", frame: CGRect(x: 0.1, y: 0.004 * Double($0), width: 0.5, height: 0.002 + 0.0001 * Double($0))) }
         let page = PDFPageContent(image: SyntheticPage().render(), look: .gray, text: lines)
@@ -174,6 +180,33 @@ struct PDFWriterTests {
         let withText = try writer.data(pages: [PDFPageContent(image: image, look: .gray, text: [line])], title: "", defaultPaper: .a4)
         let withoutText = try writer.data(pages: [PDFPageContent(image: image, look: .gray)], title: "", defaultPaper: .a4)
         #expect(try pixels(ofFirstPageOf: withText) == pixels(ofFirstPageOf: withoutText))
+    }
+
+    /// The glyphs shown by the text operators of the first page: readers other than Apple's cannot turn a ligature glyph back into its letters.
+    private func glyphCount(onFirstPageOf data: Data) throws -> Int {
+        let document = try #require(CGPDFDocument(CGDataProvider(data: data as CFData)!))
+        let page = try #require(document.page(at: 1))
+        var count = 0
+        let table = try #require(CGPDFOperatorTableCreate())
+        CGPDFOperatorTableSetCallback(table, "Tj") { scanner, info in
+            var string: CGPDFStringRef?
+            if CGPDFScannerPopString(scanner, &string), let string { info?.assumingMemoryBound(to: Int.self).pointee += CGPDFStringGetLength(string) }
+        }
+        CGPDFOperatorTableSetCallback(table, "TJ") { scanner, info in
+            var array: CGPDFArrayRef?
+            guard CGPDFScannerPopArray(scanner, &array), let array else { return }
+            for index in 0..<CGPDFArrayGetCount(array) {
+                var string: CGPDFStringRef?
+                if CGPDFArrayGetString(array, index, &string), let string { info?.assumingMemoryBound(to: Int.self).pointee += CGPDFStringGetLength(string) }
+            }
+        }
+        let stream = CGPDFContentStreamCreateWithPage(page)
+        let scanner = CGPDFScannerCreate(stream, table, &count)
+        #expect(CGPDFScannerScan(scanner))
+        CGPDFScannerRelease(scanner)
+        CGPDFContentStreamRelease(stream)
+        CGPDFOperatorTableRelease(table)
+        return count
     }
 
     /// The image of the first page in 8-bit gray, row 0 at the top.
