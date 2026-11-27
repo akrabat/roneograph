@@ -1,3 +1,4 @@
+import ScannerKit
 import SwiftUI
 import UIKit
 
@@ -45,7 +46,7 @@ struct AboutView: View {
             } header: {
                 Text("Open source")
             } footer: {
-                Text("MIT license. No third-party code inside: only Apple frameworks.")
+                Text("MIT license. Only Apple frameworks inside, and the letter widths of the Arimo font for the text of PDFs.")
             }
         }
         .navigationTitle("About")
@@ -87,8 +88,13 @@ private struct LicensesView: View {
                 } label: {
                     LabeledContent("Roneograph", value: "MIT")
                 }
+                NavigationLink {
+                    LicenseText(title: "Arimo", text: BlankFont.license)
+                } label: {
+                    LabeledContent("Arimo", value: "OFL 1.1")
+                }
             } footer: {
-                Text("Roneograph uses no third-party code. Apple frameworks are covered by the iOS license.")
+                Text("The invisible text of a PDF is set in a font with the letter widths of Arimo and no letter shapes. Apple frameworks are covered by the iOS license.")
             }
         }
         .navigationTitle("Licenses")

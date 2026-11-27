@@ -58,14 +58,16 @@ public struct PDFWriter: Sendable {
         private let defaultPaper: Paper
         private let data = NSMutableData()
         private let pdf: CGContext
-        /// One font for the whole document: the PDF embeds a font subset for each font object it is given, and Core Text does not always hand back the same object for each size.
-        private let font = CTFontCreateWithName("Helvetica" as CFString, 12, nil)
+        /// One font for the whole document: the PDF embeds a font subset for each font object it is given.
+        private let font: CTFont
 
         private let created: Date?
 
         fileprivate init(writer: PDFWriter, title: String, subject: String?, details: DocumentDetails, defaultPaper: Paper) throws {
+            guard let font = BlankFont.make(size: 12) else { throw PDFWriterError.cannotCreateDocument }
             self.writer = writer
             self.defaultPaper = defaultPaper
+            self.font = font
             created = details.date
             var info: [CFString: Any] = [kCGPDFContextTitle: title, kCGPDFContextCreator: writer.creator, kCGPDFContextCreatePDFA: true]
             if let subject { info[kCGPDFContextSubject] = subject }
@@ -99,8 +101,7 @@ public struct PDFWriter: Sendable {
 
     /// Stretches each line over the box where it was read, so a selection covers the printed words.
     private func drawInvisibly(_ lines: [TextLine], in pdf: CGContext, font: CTFont, pageSize: CGSize) {
-        // Without ligatures: readers other than Apple's cannot turn the glyph of "fi" back into its letters.
-        let attributes = [NSAttributedString.Key(kCTFontAttributeName as String): font, NSAttributedString.Key(kCTLigatureAttributeName as String): 0] as [NSAttributedString.Key: Any]
+        let attributes = [NSAttributedString.Key(kCTFontAttributeName as String): font]
         pdf.saveGState()
         pdf.setTextDrawingMode(.invisible)
         for line in lines where !line.text.isEmpty {

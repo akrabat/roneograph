@@ -173,6 +173,16 @@ struct PDFWriterTests {
         #expect(try glyphCount(onFirstPageOf: data) == 6)
     }
 
+    @Test func embedsNoShapeForTheLettersOfTheText() throws {
+        let line = TextLine(text: "The quick brown fox jumps over the lazy dog: Zoë paid 1 234,56 € on 12/10/2026 (ÀÉÎÕÜ çñß)", frame: CGRect(x: 0.1, y: 0.2, width: 0.8, height: 0.02))
+        let image = SyntheticPage().render()
+        let writer = PDFWriter(context: context)
+        let withText = try writer.data(pages: [PDFPageContent(image: image, look: .gray, text: [line])], title: "", defaultPaper: .a4)
+        let withoutText = try writer.data(pages: [PDFPageContent(image: image, look: .gray)], title: "", defaultPaper: .a4)
+        #expect(withText.count - withoutText.count < 2500, "\(withText.count - withoutText.count) bytes")
+        #expect(try #require(PDFDocument(data: withText)).string?.contains(line.text) == true)
+    }
+
     @Test func embedsOneFontForTextOfEverySizeOnEveryPage() throws {
         let lines = (0..<200).map { TextLine(text: "Line \($0) of the invoice", frame: CGRect(x: 0.1, y: 0.004 * Double($0), width: 0.5, height: 0.002 + 0.0001 * Double($0))) }
         let page = PDFPageContent(image: SyntheticPage().render(), look: .gray, text: lines)

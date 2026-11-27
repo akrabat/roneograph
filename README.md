@@ -94,4 +94,4 @@ Roneograph collects nothing; see [PRIVACY.md](PRIVACY.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The font of the invisible text of PDFs (`ScannerKit/Sources/ScannerKit/Resources/RoneographBlank.ttf`) is made from the letter widths of [Arimo](https://github.com/googlefonts/Arimo) and is under the SIL Open Font License 1.1, see [Arimo-OFL.txt](ScannerKit/Sources/ScannerKit/Resources/Arimo-OFL.txt).
