@@ -13,7 +13,8 @@ import pathlib
 import urllib.request
 
 from fontTools import subset
-from fontTools.ttLib import TTFont, newTable
+from fontTools.ttLib import TTFont
+from fontTools.ttLib.scaleUpem import scale_upem
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 
 SOURCE = "https://raw.githubusercontent.com/googlefonts/Arimo/22e482e2ce0ebb2e6f88ba49d029d60f558d5d67"
@@ -25,7 +26,7 @@ NAMES = {
     3: "RoneographBlank-Regular",
     4: "Roneograph Blank",
     6: "RoneographBlank",
-    10: "The advance widths of Arimo Regular 1.33, without outlines: for text that is never shown.",
+    10: "The advance widths of Arimo Regular 1.33 in 1000 units per em, without outlines: for text that is never shown.",
 }
 KEPT_NAMES = {0, 13, 14}
 
@@ -51,6 +52,8 @@ def main():
     for tag in [tag for tag in font.keys() if tag not in ("GlyphOrder", "OS/2", "cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "name", "post")]:
         del font[tag]
     font["post"].formatType = 3.0
+    # A PDF stores widths in 1000ths of the font size: with other units, each letter is written apart to make up for the rounding.
+    scale_upem(font, 1000)
 
     names = font["name"]
     kept = [record for record in names.names if record.platformID == 3 and record.nameID in KEPT_NAMES]

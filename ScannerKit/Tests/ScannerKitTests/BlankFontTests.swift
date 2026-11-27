@@ -19,6 +19,10 @@ struct BlankFontTests {
         #expect(width(of: "i", in: font) < width(of: "m", in: font) / 3)
     }
 
+    @Test func measuresWidthsInTheThousandthsAPDFStoresThemIn() throws {
+        #expect(CTFontGetUnitsPerEm(try #require(BlankFont.make(size: 12))) == 1000)
+    }
+
     @Test func drawsNothing() throws {
         let font = try #require(BlankFont.make(size: 12))
         for character in "Ag8&é" {

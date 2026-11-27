@@ -170,7 +170,13 @@ struct PDFWriterTests {
     @Test func writesTheLettersOfALigatureOneByOne() throws {
         let line = TextLine(text: "office", frame: CGRect(x: 0.1, y: 0.2, width: 0.2, height: 0.02))
         let data = try PDFWriter(context: context).data(pages: [PDFPageContent(image: SyntheticPage().render(), look: .gray, text: [line])], title: "", defaultPaper: .a4)
-        #expect(try glyphCount(onFirstPageOf: data) == 6)
+        #expect(try shownText(onFirstPageOf: data).glyphs == 6)
+    }
+
+    @Test func writesALineOfTextAsOneString() throws {
+        let line = TextLine(text: "The quick brown fox jumps over the lazy dog: 1 234,56 €", frame: CGRect(x: 0.1, y: 0.2, width: 0.6, height: 0.02))
+        let data = try PDFWriter(context: context).data(pages: [PDFPageContent(image: SyntheticPage().render(), look: .gray, text: [line, line])], title: "", defaultPaper: .a4)
+        #expect(try shownText(onFirstPageOf: data).strings == 2)
     }
 
     @Test func embedsNoShapeForTheLettersOfTheText() throws {
@@ -209,31 +215,36 @@ struct PDFWriterTests {
         #expect(try pixels(ofFirstPageOf: withText) == pixels(ofFirstPageOf: withoutText))
     }
 
-    /// The glyphs shown by the text operators of the first page: readers other than Apple's cannot turn a ligature glyph back into its letters.
-    private func glyphCount(onFirstPageOf data: Data) throws -> Int {
+    /// The strings shown by the text operators of the first page and their glyphs: readers other than Apple's cannot turn a ligature glyph back into its letters,
+    /// and a line cut into a string per letter takes more room.
+    private func shownText(onFirstPageOf data: Data) throws -> (strings: Int, glyphs: Int) {
         let document = try #require(CGPDFDocument(CGDataProvider(data: data as CFData)!))
         let page = try #require(document.page(at: 1))
-        var count = 0
+        var counts = [0, 0]
         let table = try #require(CGPDFOperatorTableCreate())
         CGPDFOperatorTableSetCallback(table, "Tj") { scanner, info in
             var string: CGPDFStringRef?
-            if CGPDFScannerPopString(scanner, &string), let string { info?.assumingMemoryBound(to: Int.self).pointee += CGPDFStringGetLength(string) }
+            guard CGPDFScannerPopString(scanner, &string), let string, let counts = info?.assumingMemoryBound(to: Int.self) else { return }
+            counts[0] += 1
+            counts[1] += CGPDFStringGetLength(string)
         }
         CGPDFOperatorTableSetCallback(table, "TJ") { scanner, info in
             var array: CGPDFArrayRef?
-            guard CGPDFScannerPopArray(scanner, &array), let array else { return }
+            guard CGPDFScannerPopArray(scanner, &array), let array, let counts = info?.assumingMemoryBound(to: Int.self) else { return }
             for index in 0..<CGPDFArrayGetCount(array) {
                 var string: CGPDFStringRef?
-                if CGPDFArrayGetString(array, index, &string), let string { info?.assumingMemoryBound(to: Int.self).pointee += CGPDFStringGetLength(string) }
+                guard CGPDFArrayGetString(array, index, &string), let string else { continue }
+                counts[0] += 1
+                counts[1] += CGPDFStringGetLength(string)
             }
         }
         let stream = CGPDFContentStreamCreateWithPage(page)
-        let scanner = CGPDFScannerCreate(stream, table, &count)
+        let scanner = CGPDFScannerCreate(stream, table, &counts)
         #expect(CGPDFScannerScan(scanner))
         CGPDFScannerRelease(scanner)
         CGPDFContentStreamRelease(stream)
         CGPDFOperatorTableRelease(table)
-        return count
+        return (counts[0], counts[1])
     }
 
     /// The image of the first page in 8-bit gray, row 0 at the top.
