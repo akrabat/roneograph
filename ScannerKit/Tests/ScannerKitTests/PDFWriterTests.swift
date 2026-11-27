@@ -141,6 +141,36 @@ struct PDFWriterTests {
         #expect(rendered[Int(size.height) * 700 / height * Int(size.width) + Int(size.width) / 2] == 255)
     }
 
+    @Test func embedsAGrayProfileOfLessThanAKilobyte() throws {
+        let text = try PDFWriter(context: context).data(pages: [PDFPageContent(image: whitePaper(SyntheticPage().render()), look: .gray)], title: "", defaultPaper: .a4)
+        #expect(try #require(try profile(ofImageOnFirstPageOf: text)).count < 1000)
+
+        let noise = CIFilter(name: "CIRandomGenerator")!.outputImage!.applyingGaussianBlur(sigma: 6).cropped(to: CGRect(x: 0, y: 0, width: 1240, height: 1754))
+        let picture = try PDFWriter(context: context).data(pages: [PDFPageContent(image: noise, look: .gray)], title: "", defaultPaper: .a4)
+        #expect(try #require(try profile(ofImageOnFirstPageOf: picture)).count < 1000)
+        #expect(picture.range(of: Data("Generic Gray Gamma 2.2 Profile".utf8)) == nil)
+    }
+
+    @Test func showsEachGrayLevelAsCoreGraphicsOwnGrayProfileDoes() throws {
+        let width = 640, height = 960, band = height / 16
+        var gray = [UInt8](repeating: 255, count: width * height)
+        for y in 0..<height { for x in 0..<width { gray[y * width + x] = UInt8(y / band * 17) } }
+        let bitmap = try #require(CGContext(data: &gray, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!, bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        let reference = try #require(bitmap.makeImage())
+        let data = try PDFWriter(context: context).data(pages: [PDFPageContent(image: CIImage(cgImage: reference), look: .gray)], title: "", defaultPaper: .a4)
+        #expect(data.range(of: Data("/BitsPerComponent 4".utf8)) != nil)
+
+        let size = Paper.a4.size
+        var expected = [UInt8](repeating: 0, count: Int(size.width) * Int(size.height))
+        let screen = try #require(CGContext(data: &expected, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: Int(size.width), space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        screen.draw(reference, in: CGRect(origin: .zero, size: size))
+        let rendered = try pixels(ofFirstPageOf: data)
+        for level in 0..<16 {
+            let offset = (Int(size.height) * (2 * level + 1) / 32) * Int(size.width) + Int(size.width) / 2
+            #expect(rendered[offset] == expected[offset], "level \(level): \(rendered[offset]) instead of \(expected[offset])")
+        }
+    }
+
     @Test(arguments: [(PageLook.gray, 1), (.color, 3)])
     func writesEachLookWithItsColorComponents(look: PageLook, components: Int) throws {
         let data = try PDFWriter(context: context).data(pages: [PDFPageContent(image: SyntheticPage().render(), look: look)], title: "", defaultPaper: .a4)
@@ -300,8 +330,23 @@ struct PDFWriterTests {
         return (pixels, width, height)
     }
 
+    /// The ICC profile of the image on the first page, or of the colors it indexes.
+    private func profile(ofImageOnFirstPageOf data: Data) throws -> Data? {
+        try profileStream(ofImageOnFirstPageOf: data) { stream in
+            var format = CGPDFDataFormat.raw
+            return CGPDFStreamCopyData(stream, &format) as Data?
+        }
+    }
+
     /// Components of the ICC profile of the image on the first page, or of the colors it indexes.
     private func componentCount(ofImageOnFirstPageOf data: Data) throws -> Int? {
+        try profileStream(ofImageOnFirstPageOf: data) { stream in
+            var count: CGPDFInteger = 0
+            return CGPDFDictionaryGetInteger(try #require(CGPDFStreamGetDictionary(stream)), "N", &count) ? count : nil
+        }
+    }
+
+    private func profileStream<Value>(ofImageOnFirstPageOf data: Data, read: (CGPDFStreamRef) throws -> Value?) throws -> Value? {
         let document = try #require(CGPDFDocument(CGDataProvider(data: data as CFData)!))
         defer { withExtendedLifetime(document) {} }
         let page = try #require(document.page(at: 1)?.dictionary)
@@ -317,12 +362,11 @@ struct PDFWriterTests {
             return colorSpace == nil
         }, nil)
 
-        var array: CGPDFArrayRef?, base: CGPDFArrayRef?, profile: CGPDFStreamRef?, count: CGPDFInteger = 0
+        var array: CGPDFArrayRef?, base: CGPDFArrayRef?, profile: CGPDFStreamRef?
         guard CGPDFObjectGetValue(try #require(colorSpace), .array, &array), var array else { return nil }
         if CGPDFArrayGetArray(array, 1, &base), let base { array = base }
-        guard CGPDFArrayGetStream(array, 1, &profile), let profile,
-              CGPDFDictionaryGetInteger(try #require(CGPDFStreamGetDictionary(profile)), "N", &count) else { return nil }
-        return count
+        guard CGPDFArrayGetStream(array, 1, &profile), let profile else { return nil }
+        return try read(profile)
     }
 
     /// The page as the cleanup leaves it: white where the paper is.

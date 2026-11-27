@@ -10,7 +10,7 @@ let package = Package(
         .executable(name: "page-cleanup", targets: ["PageCleanupTool"]),
     ],
     targets: [
-        .target(name: "ScannerKit", resources: [.copy("Resources/RoneographBlank.ttf"), .copy("Resources/Arimo-OFL.txt")]),
+        .target(name: "ScannerKit", resources: [.copy("Resources/RoneographBlank.ttf"), .copy("Resources/Arimo-OFL.txt"), .copy("Resources/Gray.icc")]),
         .target(name: "ScannerModels", dependencies: ["ScannerKit"]),
         .target(name: "ScannerKitTesting", dependencies: ["ScannerKit"]),
         .executableTarget(name: "PageCleanupTool", dependencies: ["ScannerKit"]),

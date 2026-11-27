@@ -135,12 +135,13 @@ public struct PDFWriter: Sendable {
     /// Text on white paper is smaller in a few levels and colors, without the ringing of a JPEG around the letters; pictures are smaller as a JPEG.
     private func encoded(_ image: CIImage, look: PageLook) throws -> CGImage {
         let gray = look == .gray
-        let space = gray ? CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)! : CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let pixels = context.createCGImage(image, from: image.extent, format: gray ? .L8 : .RGBA8, colorSpace: space) else {
+        let space = gray ? PageGray.generic : CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let rendered = context.createCGImage(image, from: image.extent, format: gray ? .L8 : .RGBA8, colorSpace: space),
+              let pixels = gray ? rendered.copy(colorSpace: PageGray.colorSpace) : rendered else {
             throw PDFWriterError.cannotEncodePage
         }
         let jpeg = try jpeg(pixels)
-        guard let lossless = gray ? sixteenLevels(of: pixels, space: space) : paletted(pixels, space: space),
+        guard let lossless = gray ? sixteenLevels(of: pixels) : paletted(pixels, space: space),
               embeddedSize(of: lossless) < embeddedSize(of: jpeg) else { return jpeg }
         return lossless
     }
@@ -157,7 +158,7 @@ public struct PDFWriter: Sendable {
     }
 
     /// The gray image with 4 bits per pixel, which the PDF stores as it is, compressed without loss.
-    private func sixteenLevels(of pixels: CGImage, space: CGColorSpace) -> CGImage? {
+    private func sixteenLevels(of pixels: CGImage) -> CGImage? {
         guard pixels.bitsPerPixel == 8, let data = pixels.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return nil }
         let width = pixels.width, height = pixels.height, sourceRow = pixels.bytesPerRow
         let row = (width + 1) / 2
@@ -169,7 +170,7 @@ public struct PDFWriter: Sendable {
             }
         }
         guard let provider = CGDataProvider(data: Data(packed) as CFData) else { return nil }
-        return CGImage(width: width, height: height, bitsPerComponent: 4, bitsPerPixel: 4, bytesPerRow: row, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        return CGImage(width: width, height: height, bitsPerComponent: 4, bitsPerPixel: 4, bytesPerRow: row, space: PageGray.colorSpace, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     /// The size of a PDF with only this image, to compare two encodings of a page as the PDF stores them.
