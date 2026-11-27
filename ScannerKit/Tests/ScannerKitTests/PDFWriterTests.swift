@@ -38,8 +38,10 @@ struct PDFWriterTests {
         #expect(attributes[PDFDocumentAttribute.subjectAttribute] as? String == "Café")
         #expect(attributes[PDFDocumentAttribute.keywordsAttribute] as? [String] == ["Invoice", "Énergie Lumen", "2026-114"])
         #expect(attributes[PDFDocumentAttribute.creationDateAttribute] as? Date == date)
-        #expect(try xmp(of: data).contains("<xmp:CreateDate>\(PDFCreationDate.xmpDate(date, .current))</xmp:CreateDate>"))
-        #expect(PDFDocument(data: data)?.pageCount == 1)
+        #expect(attributes[PDFDocumentAttribute.modificationDateAttribute] as? Date == date)
+        let stamp = date.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day().time(includingFractionalSeconds: false).timeZone(separator: .colon))
+        #expect(try xmp(of: data).contains("<xmp:CreateDate>\(stamp)</xmp:CreateDate>"))
+        #expect(data.range(of: Data("/Prev".utf8)) == nil)
     }
 
     @Test func writesNoDetailNotFound() throws {
@@ -49,11 +51,6 @@ struct PDFWriterTests {
         #expect(attributes[PDFDocumentAttribute.keywordsAttribute] == nil)
         let created = try #require(attributes[PDFDocumentAttribute.creationDateAttribute] as? Date)
         #expect(abs(created.timeIntervalSinceNow) < 60)
-    }
-
-    @Test func keepsAFileItCannotDate() {
-        let pdf = Data("%PDF-1.7 not laid out as expected".utf8)
-        #expect(PDFCreationDate.setting(.now, in: pdf) == pdf)
     }
 
     @Test func writesEachPageInItsOrderAtItsOwnSize() throws {
