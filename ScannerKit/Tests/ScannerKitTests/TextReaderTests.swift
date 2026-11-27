@@ -14,6 +14,17 @@ struct TextReaderTests {
         #expect(first.frame.minX < 0.1)
     }
 
+    @Test func readsTheCornersOfALeaningLine() async throws {
+        let lines = try await TextReader().lines(in: SyntheticPage(rotation: 8, lines: 5).render())
+        let line = try #require(lines.first { $0.text.hasPrefix("The quick brown fox") })
+        let size = SyntheticPage.size, corners = line.corners
+        let lean = atan2((corners.bottomRight.y - corners.bottomLeft.y) * size.height, (corners.bottomRight.x - corners.bottomLeft.x) * size.width) * 180 / .pi
+        #expect(abs(abs(lean) - 8) < 2, "\(lean)°")
+        let height = hypot((corners.topLeft.x - corners.bottomLeft.x) * size.width, (corners.topLeft.y - corners.bottomLeft.y) * size.height)
+        #expect(line.frame.height * size.height > 2 * height)
+        #expect(line.frame.minY <= corners.corners.map(\.y).min()! && line.frame.maxX >= corners.corners.map(\.x).max()!)
+    }
+
     @Test func failsWhenTheTextCannotBeRead() async {
         let page = SyntheticPage().render()
         await #expect(throws: (any Error).self) { try await inCancelledTask { try await TextReader().lines(in: page) } }

@@ -194,6 +194,40 @@ struct PDFWriterTests {
         #expect(abs(bounds.midY - expected.midY) < expected.height / 2)
     }
 
+    @Test func writesALeaningLineLevelAtItsOwnHeightAroundItsCenter() throws {
+        let size = Paper.a4.size, lean = 15.0 * .pi / 180, length = 240.0, height = 14.0
+        let start = CGPoint(x: 120, y: 400), end = CGPoint(x: start.x + length * cos(lean), y: start.y - length * sin(lean))
+        let up = CGPoint(x: -height * sin(lean), y: -height * cos(lean))
+        func unit(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x / size.width, y: point.y / size.height) }
+        let corners = Quad(topLeft: unit(CGPoint(x: start.x + up.x, y: start.y + up.y)), topRight: unit(CGPoint(x: end.x + up.x, y: end.y + up.y)), bottomRight: unit(end), bottomLeft: unit(start))
+        let line = TextLine(text: "Paid on 12 October 2026", corners: corners)
+        #expect(line.frame.height * size.height > 5 * height)
+
+        let bounds = try bounds(of: line.text, in: [line])
+        #expect(abs(bounds.height - height) < 3, "\(bounds)")
+        #expect(abs(bounds.width - length) < 6, "\(bounds)")
+        #expect(abs(bounds.midX - (start.x + end.x + up.x) / 2) < 2 && abs(bounds.midY - (size.height - (start.y + end.y + up.y) / 2)) < 2, "\(bounds)")
+    }
+
+    @Test func writesALineThatRunsUpThePageTurned() throws {
+        let line = TextLine(text: "Reference 2026-114", corners: Quad(topLeft: CGPoint(x: 0.9, y: 0.6), topRight: CGPoint(x: 0.9, y: 0.3), bottomRight: CGPoint(x: 0.92, y: 0.3), bottomLeft: CGPoint(x: 0.92, y: 0.6)))
+        let data = try PDFWriter(context: context).data(pages: [PDFPageContent(image: SyntheticPage().render(), look: .gray, text: [line])], title: "", defaultPaper: .a4)
+        let page = try #require(PDFDocument(data: data)?.page(at: 0))
+        let start = try #require(page.string?.range(of: line.text)).lowerBound.utf16Offset(in: page.string ?? "")
+        let first = try #require(page.selection(for: NSRange(location: start, length: 1))).bounds(for: page)
+        let last = try #require(page.selection(for: NSRange(location: start + line.text.utf16.count - 1, length: 1))).bounds(for: page)
+        let size = Paper.a4.size
+        #expect(abs(first.midX - 0.91 * size.width) < 3 && abs(last.midX - 0.91 * size.width) < 3, "\(first) \(last)")
+        #expect(first.midY < 0.43 * size.height && last.midY > 0.67 * size.height, "\(first) \(last)")
+    }
+
+    @Test func keepsTwoLinesThatTouchOnARowApart() throws {
+        let left = TextLine(text: "Amount due", frame: CGRect(x: 0.1, y: 0.2, width: 0.2, height: 0.02))
+        let right = TextLine(text: "Quantity", frame: CGRect(x: 0.3, y: 0.2, width: 0.15, height: 0.02))
+        let gap = try bounds(of: right.text, in: [left, right]).minX - bounds(of: left.text, in: [left, right]).maxX
+        #expect(gap > 2, "\(gap)")
+    }
+
     @Test func writesTheLettersOfALigatureOneByOne() throws {
         let line = TextLine(text: "office", frame: CGRect(x: 0.1, y: 0.2, width: 0.2, height: 0.02))
         let data = try PDFWriter(context: context).data(pages: [PDFPageContent(image: SyntheticPage().render(), look: .gray, text: [line])], title: "", defaultPaper: .a4)
@@ -240,6 +274,14 @@ struct PDFWriterTests {
         let withText = try writer.data(pages: [PDFPageContent(image: image, look: .gray, text: [line])], title: "", defaultPaper: .a4)
         let withoutText = try writer.data(pages: [PDFPageContent(image: image, look: .gray)], title: "", defaultPaper: .a4)
         #expect(try pixels(ofFirstPageOf: withText) == pixels(ofFirstPageOf: withoutText))
+    }
+
+    /// Where a search finds `text` on a page written with `lines`, in points from the bottom left.
+    private func bounds(of text: String, in lines: [TextLine]) throws -> CGRect {
+        let data = try PDFWriter(context: context).data(pages: [PDFPageContent(image: SyntheticPage().render(), look: .gray, text: lines)], title: "", defaultPaper: .a4)
+        let document = try #require(PDFDocument(data: data))
+        let found = try #require(document.findString(text, withOptions: []).first)
+        return found.bounds(for: try #require(document.page(at: 0)))
     }
 
     /// The strings shown by the text operators of the first page and their glyphs: readers other than Apple's cannot turn a ligature glyph back into its letters,

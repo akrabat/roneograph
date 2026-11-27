@@ -1,17 +1,30 @@
 import CoreImage
 import Vision
 
-/// A line of text read on a page, with its frame normalized to the upright page, origin at the top left.
+/// A line of text read on a page, normalized to the upright page, origin at the top left.
 public struct TextLine: Equatable, Sendable, Codable {
     public var text: String
-    public var frame: CGRect
+    /// The corners of the line as it runs: the top left is where the text starts, also when it leans or runs up the page.
+    public var corners: Quad
     /// Recognition confidence, from 0 to 1.
     public var confidence: Float
 
-    public init(text: String, frame: CGRect, confidence: Float = 1) {
+    /// The box around the line.
+    public var frame: CGRect {
+        let x = corners.corners.map(\.x), y = corners.corners.map(\.y)
+        return CGRect(x: x.min()!, y: y.min()!, width: x.max()! - x.min()!, height: y.max()! - y.min()!)
+    }
+
+    public init(text: String, corners: Quad, confidence: Float = 1) {
         self.text = text
-        self.frame = frame
+        self.corners = corners
         self.confidence = confidence
+    }
+
+    /// A level line that fills `frame`.
+    public init(text: String, frame: CGRect, confidence: Float = 1) {
+        let corners = Quad(topLeft: CGPoint(x: frame.minX, y: frame.minY), topRight: CGPoint(x: frame.maxX, y: frame.minY), bottomRight: CGPoint(x: frame.maxX, y: frame.maxY), bottomLeft: CGPoint(x: frame.minX, y: frame.maxY))
+        self.init(text: text, corners: corners, confidence: confidence)
     }
 }
 
@@ -39,8 +52,8 @@ public struct TextReader: Sendable {
         let observations = try await request.perform(on: image)
         return observations.compactMap { observation in
             guard let candidate = observation.topCandidates(1).first else { return nil }
-            let box = observation.boundingBox.cgRect
-            return TextLine(text: candidate.string, frame: CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height), confidence: candidate.confidence)
+            let corners = Quad(lowerLeftOriginTopLeft: observation.topLeft.cgPoint, topRight: observation.topRight.cgPoint, bottomRight: observation.bottomRight.cgPoint, bottomLeft: observation.bottomLeft.cgPoint)
+            return TextLine(text: candidate.string, corners: corners, confidence: candidate.confidence)
         }
     }
 }

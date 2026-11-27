@@ -97,21 +97,30 @@ public struct PDFWriter: Sendable {
         }
     }
 
-    /// Stretches each line over the box where it was read, so a selection covers the printed words.
+    /// Stretches each line over the place where it was read, so a selection covers the printed words.
+    /// A line is written along the nearest of the four directions of the page, at its own height around its center: pdftotext, which Paperless reads the text with,
+    /// cuts a leaning line into pieces and mixes the letters of lines whose boxes overlap, as the leaning lines of a stamp do.
     private func drawInvisibly(_ lines: [TextLine], in pdf: CGContext, font: CTFont, pageSize: CGSize) {
         let attributes = [NSAttributedString.Key(kCTFontAttributeName as String): font]
         pdf.saveGState()
         pdf.setTextDrawingMode(.invisible)
         for line in lines where !line.text.isEmpty {
-            let frame = CGRect(x: line.frame.minX * pageSize.width, y: (1 - line.frame.maxY) * pageSize.height, width: line.frame.width * pageSize.width, height: line.frame.height * pageSize.height)
+            let corners = line.corners.corners.map { CGPoint(x: $0.x * pageSize.width, y: (1 - $0.y) * pageSize.height) }
+            let topLeft = corners[0], bottomRight = corners[2], bottomLeft = corners[3]
+            let quarterTurns = (atan2(bottomRight.y - bottomLeft.y, bottomRight.x - bottomLeft.x) / (.pi / 2)).rounded()
+            let length = hypot(bottomRight.x - bottomLeft.x, bottomRight.y - bottomLeft.y), height = hypot(topLeft.x - bottomLeft.x, topLeft.y - bottomLeft.y)
+            // Short of its ends, so a line that touches the next one on its row is not read as one word with it.
+            let width = length - 2 * min(0.1 * height, 0.25 * length)
             let text = CTLineCreateWithAttributedString(NSAttributedString(string: line.text, attributes: attributes))
             var ascent: CGFloat = 0, descent: CGFloat = 0
-            let width = CTLineGetTypographicBounds(text, &ascent, &descent, nil)
-            guard width > 0, ascent + descent > 0 else { continue }
-            let scaleY = frame.height / (ascent + descent)
+            let natural = CTLineGetTypographicBounds(text, &ascent, &descent, nil)
+            guard natural > 0, ascent + descent > 0, width > 0, height > 0 else { continue }
+            let scaleY = height / (ascent + descent)
             pdf.saveGState()
-            pdf.translateBy(x: frame.minX, y: frame.minY + descent * scaleY)
-            pdf.scaleBy(x: frame.width / width, y: scaleY)
+            pdf.translateBy(x: corners.map(\.x).reduce(0, +) / 4, y: corners.map(\.y).reduce(0, +) / 4)
+            pdf.rotate(by: quarterTurns * .pi / 2)
+            pdf.translateBy(x: -width / 2, y: descent * scaleY - height / 2)
+            pdf.scaleBy(x: width / natural, y: scaleY)
             pdf.textMatrix = .identity
             pdf.textPosition = .zero
             CTLineDraw(text, pdf)
