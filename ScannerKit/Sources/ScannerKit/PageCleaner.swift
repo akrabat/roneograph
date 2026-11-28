@@ -71,6 +71,7 @@ public struct PageCleaner: Sendable {
     private let skewEdgeBand: Double = 0.04
     private let inkDarkness: Float = 0.6
     private let colorChroma: Float = 0.12
+    private let encodedColorChroma: Float = 0.13
     private let colorFractionForColor: Double = 0.002
     private let pictureDarkness: Float = 0.45
     /// Above this, shadow removal could wash out the pictures, so the page is only evened by its paper color.
@@ -93,7 +94,7 @@ public struct PageCleaner: Sendable {
         let paper = background(of: upright)
         let normalized = divide(upright, by: paper)
         let pictureFraction = pictureFraction(Bitmap(paper, longSide: statisticsSize, context: context))
-        let colorFraction = colorFraction(Bitmap(normalized, longSide: statisticsSize, context: context))
+        let colorFraction = colorFraction(normalized)
         let look: PageLook = colorFraction >= colorFractionForColor ? .color : .gray
         return PageAnalysis(orientation: orientation, skewDegrees: skew(of: normalized), suggestedLook: look, colorFraction: colorFraction, pictureFraction: pictureFraction, textLineHeight: textLineHeight)
     }
@@ -189,14 +190,23 @@ public struct PageCleaner: Sendable {
         return Double(dark) / Double(max(1, paper.count))
     }
 
-    private func colorFraction(_ normalized: Bitmap) -> Double {
+    private func colorFraction(_ image: CIImage) -> Double {
+        let linear = Bitmap(image, longSide: statisticsSize, context: context)
+        // Keep light colors in linear RGB; encode before averaging so thin, dark ink also survives.
+        let encoded = Bitmap(image.applyingFilter("CILinearToSRGBToneCurve"), longSide: statisticsSize, context: context)
         var colored = 0
-        for i in 0..<normalized.count {
-            let (r, g, b) = normalized.rgb(i)
-            let chroma = max(r, g, b) - min(r, g, b)
-            if chroma >= colorChroma, normalized.luminance(i) < 0.85 { colored += 1 }
+        for i in 0..<linear.count {
+            let (r, g, b) = linear.rgb(i)
+            if max(r, g, b) - min(r, g, b) >= colorChroma, linear.luminance(i) < 0.85 {
+                colored += 1
+                continue
+            }
+            let (red, green, blue) = encoded.rgb(i)
+            let lightest = min(1, max(0, max(red, green, blue)))
+            let darkest = min(1, max(0, min(red, green, blue)))
+            if lightest - darkest >= encodedColorChroma { colored += 1 }
         }
-        return Double(colored) / Double(max(1, normalized.count))
+        return Double(colored) / Double(max(1, linear.count))
     }
 
     // MARK: Text

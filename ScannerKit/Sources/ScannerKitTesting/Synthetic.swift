@@ -53,6 +53,7 @@ public struct SyntheticPage {
 
     public let paper: (CGFloat, CGFloat, CGFloat)
     public let stamp: Bool
+    public let stampColor: (CGFloat, CGFloat, CGFloat)
     public let shadedHeader: Bool
     public let picture: Bool
     public let shadow: Bool
@@ -63,10 +64,11 @@ public struct SyntheticPage {
     public let title: String?
     public let lines: Int
 
-    public init(paper: (CGFloat, CGFloat, CGFloat) = (0.95, 0.95, 0.93), title: String? = nil, stamp: Bool = false, shadedHeader: Bool = false, picture: Bool = false, shadow: Bool = false, handShadow: Bool = false, rotation: Double = 0, lines: Int = 30) {
+    public init(paper: (CGFloat, CGFloat, CGFloat) = (0.95, 0.95, 0.93), title: String? = nil, stamp: Bool = false, stampColor: (CGFloat, CGFloat, CGFloat) = (0.85, 0.15, 0.2), shadedHeader: Bool = false, picture: Bool = false, shadow: Bool = false, handShadow: Bool = false, rotation: Double = 0, lines: Int = 30) {
         self.paper = paper
         self.title = title
         self.stamp = stamp
+        self.stampColor = stampColor
         self.shadedHeader = shadedHeader
         self.picture = picture
         self.shadow = shadow
@@ -107,7 +109,7 @@ public struct SyntheticPage {
             context.fill(CGRect(x: 70, y: size.height - 110, width: 700, height: 28))
         }
         if stamp {
-            context.setStrokeColor(red: 0.85, green: 0.15, blue: 0.2, alpha: 1)
+            context.setStrokeColor(red: stampColor.0, green: stampColor.1, blue: stampColor.2, alpha: 1)
             context.setLineWidth(5)
             context.stroke(CGRect(x: 520, y: 120, width: 220, height: 90))
         }

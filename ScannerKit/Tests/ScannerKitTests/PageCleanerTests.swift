@@ -13,7 +13,7 @@ struct PageCleanerTests {
     var cleaner: PageCleaner { PageCleaner(context: context) }
 
     @Test func suggestsGrayForTextEvenOnTintedPaper() async throws {
-        for page in [SyntheticPage(), SyntheticPage(shadedHeader: true), SyntheticPage(paper: (0.86, 0.8, 0.62))] {
+        for page in [SyntheticPage(), SyntheticPage(shadedHeader: true), SyntheticPage(paper: (0.86, 0.8, 0.62)), SyntheticPage(shadow: true), SyntheticPage(handShadow: true), SyntheticPage(paper: (0.86, 0.8, 0.62), shadow: true)] {
             let analysis = try await cleaner.analyze(page.render())
             #expect(analysis.suggestedLook == .gray)
             #expect(analysis.orientation == .up)
@@ -48,6 +48,53 @@ struct PageCleanerTests {
 
     @Test func aColoredStampKeepsColor() async throws {
         #expect(try await cleaner.analyze(SyntheticPage(stamp: true).render()).suggestedLook == .color)
+    }
+
+    @Test(arguments: [(26.0, 26.0, 77.0), (26.0, 89.0, 38.0), (255.0, 255.0, 100.0), (30.0, 70.0, 210.0), (204.0, 219.0, 230.0)])
+    func keepsColoredInkAndBrightHighlightsInColor(rgb: (Double, Double, Double)) async throws {
+        let ink = CIColor(red: rgb.0 / 255, green: rgb.1 / 255, blue: rgb.2 / 255, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!
+        let page = pageWithStrokes(ink)
+        let cleaner = PageCleaner(context: context) { _ in (.up, nil) }
+        let analysis = try await cleaner.analyze(page)
+        #expect(analysis.suggestedLook == .color)
+        let (r, g, b) = color(of: cleaner.render(page, analysis: analysis, look: analysis.suggestedLook), at: CGPoint(x: 0.5, y: 1 - 503 / SyntheticPage.size.height))
+        #expect(max(r, g, b) - min(r, g, b) > 0.1)
+    }
+
+    @Test(arguments: [(26.0, 26.0, 77.0), (26.0, 77.0, 26.0), (255.0, 255.0, 100.0), (30.0, 70.0, 210.0)], [false, true])
+    func recognizesThinColoredStamps(rgb: (Double, Double, Double), shadow: Bool) async throws {
+        let stamp = (CGFloat(rgb.0 / 255), CGFloat(rgb.1 / 255), CGFloat(rgb.2 / 255))
+        let page = SyntheticPage(stamp: true, stampColor: stamp, shadow: shadow).render()
+        let cleaner = PageCleaner(context: context) { _ in (.up, nil) }
+        #expect(try await cleaner.analyze(page).suggestedLook == .color)
+    }
+
+    @Test(arguments: [0.0, 0.1, 0.5, 0.9])
+    func keepsNeutralStrokesGray(level: Double) async throws {
+        let page = pageWithStrokes(CIColor(red: level, green: level, blue: level))
+        let cleaner = PageCleaner(context: context) { _ in (.up, nil) }
+        #expect(try await cleaner.analyze(page).suggestedLook == .gray)
+    }
+
+    @Test func keepsNoisyShadowedJPEGsGray() async throws {
+        let page = SyntheticPage(paper: (0.86, 0.8, 0.62), shadow: true).render()
+        let width = Int(page.extent.width), height = Int(page.extent.height)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        context.render(page, toBitmap: &pixels, rowBytes: width * 4, bounds: page.extent, format: .RGBA8, colorSpace: space)
+        var seed: UInt32 = 0x12345678
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            for channel in 0..<3 {
+                seed = seed &* 1664525 &+ 1013904223
+                let noise = Int((seed >> 24) % 17) - 8
+                pixels[index + channel] = UInt8(clamping: Int(pixels[index + channel]) + noise)
+            }
+        }
+        let noisy = CIImage(bitmapData: Data(pixels), bytesPerRow: width * 4, size: page.extent.size, format: .RGBA8, colorSpace: space)
+        let jpeg = try #require(context.jpegRepresentation(of: noisy, colorSpace: space, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.3]))
+        let decoded = try #require(CIImage(data: jpeg))
+        let cleaner = PageCleaner(context: context) { _ in (.up, nil) }
+        #expect(try await cleaner.analyze(decoded).suggestedLook == .gray)
     }
 
     @Test func aLargePictureStaysDark() async throws {
@@ -176,6 +223,15 @@ struct PageCleanerTests {
         let clean = cleaner.render(page, analysis: try await cleaner.analyze(page), look: .gray)
         let (r, _, _) = color(of: clean, at: SyntheticPage.blockCenter)
         #expect(r < 0.2)
+    }
+
+    private func pageWithStrokes(_ ink: CIColor) -> CIImage {
+        let size = SyntheticPage.size
+        var page = CIImage(color: .white).cropped(to: CGRect(origin: .zero, size: size))
+        for y in [400, 500, 600] {
+            page = CIImage(color: ink).cropped(to: CGRect(x: 100, y: y, width: 600, height: 6)).composited(over: page)
+        }
+        return page
     }
 
     /// sRGB color at a normalized point, origin at the top left.

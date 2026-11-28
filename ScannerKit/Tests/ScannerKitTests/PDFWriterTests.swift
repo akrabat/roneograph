@@ -110,6 +110,22 @@ struct PDFWriterTests {
         #expect(ink.allSatisfy { $0 < 40 }, "ink \(ink)")
     }
 
+    @Test func keepsAYellowMarkInTheAutomaticallyChosenLook() async throws {
+        let source = SyntheticPage.size
+        let paper = CIImage(color: .white).cropped(to: CGRect(origin: .zero, size: source))
+        let yellow = CIColor(red: 1, green: 1, blue: 100 / 255.0, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!
+        let page = CIImage(color: yellow).cropped(to: CGRect(x: 100, y: 500, width: 600, height: 8)).composited(over: paper)
+        let cleaner = PageCleaner(context: context) { _ in (.up, nil) }
+        let analysis = try await cleaner.analyze(page)
+        let clean = cleaner.render(page, analysis: analysis, look: analysis.suggestedLook)
+        let data = try PDFWriter(context: context).data(pages: [PDFPageContent(image: clean, look: analysis.suggestedLook)], title: "Invoice", defaultPaper: .a4)
+
+        let size = Paper.a4.size
+        let pixels = try colorPixels(ofFirstPageOf: data)
+        let offset = (Int((1 - 504 / source.height) * size.height) * Int(size.width) + Int(size.width / 2)) * 4
+        #expect(pixels[offset] > 200 && pixels[offset + 1] > 200 && pixels[offset + 2] < 150)
+    }
+
     @Test(arguments: [PageLook.gray, .color])
     func writesAPictureAsJPEG(look: PageLook) throws {
         let noise = CIFilter(name: "CIRandomGenerator")!.outputImage!.applyingGaussianBlur(sigma: 6).cropped(to: CGRect(x: 0, y: 0, width: 1240, height: 1754))
