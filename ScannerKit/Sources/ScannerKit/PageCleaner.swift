@@ -192,7 +192,7 @@ public struct PageCleaner: Sendable {
 
     private func colorFraction(_ image: CIImage) -> Double {
         let linear = Bitmap(image, longSide: statisticsSize, context: context)
-        // Keep light colors in linear RGB; encode before averaging so thin, dark ink also survives.
+        // Encoding before downsampling reveals dark ink and highlights; retain the linear test for light colors.
         let encoded = Bitmap(image.applyingFilter("CILinearToSRGBToneCurve"), longSide: statisticsSize, context: context)
         var colored = 0
         for i in 0..<linear.count {

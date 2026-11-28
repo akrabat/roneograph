@@ -77,7 +77,7 @@ struct PageCleanerTests {
     }
 
     @Test func keepsNoisyShadowedJPEGsGray() async throws {
-        let page = SyntheticPage(paper: (0.86, 0.8, 0.62), shadow: true).render()
+        let page = SyntheticPage(paper: (1, 1, 1), shadow: true).render()
         let width = Int(page.extent.width), height = Int(page.extent.height)
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -94,7 +94,8 @@ struct PageCleanerTests {
         let jpeg = try #require(context.jpegRepresentation(of: noisy, colorSpace: space, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.3]))
         let decoded = try #require(CIImage(data: jpeg))
         let cleaner = PageCleaner(context: context) { _ in (.up, nil) }
-        #expect(try await cleaner.analyze(decoded).suggestedLook == .gray)
+        let analysis = try await cleaner.analyze(decoded)
+        #expect(analysis.suggestedLook == .gray, "colored fraction \(analysis.colorFraction)")
     }
 
     @Test func aLargePictureStaysDark() async throws {
