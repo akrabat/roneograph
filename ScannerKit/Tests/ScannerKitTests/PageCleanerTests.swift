@@ -115,7 +115,7 @@ struct PageCleanerTests {
         }
     }
 
-    @Test func whitensWhatTouchesTheSideOfThePageButKeepsWhatReachesIn() async throws {
+    @Test func keepsMarksAtTheSideWhetherTheyReachInOrNot() async throws {
         let page = SyntheticPage().render()
         let width = page.extent.width, height = page.extent.height
         let sliver = CIImage(color: CIColor(red: 0.1, green: 0.1, blue: 0.1)).cropped(to: CGRect(x: 0, y: height * 0.7, width: width * 0.015, height: height * 0.2))
@@ -123,9 +123,52 @@ struct PageCleanerTests {
             .composited(over: CIImage(color: CIColor(red: 0.15, green: 0.15, blue: 0.15)).cropped(to: CGRect(x: width * 0.85, y: height * 0.45, width: width * 0.15, height: height * 0.02)))
         let photo = sliver.composited(over: band).composited(over: page)
         let clean = cleaner.render(photo, analysis: try await cleaner.analyze(photo), look: .gray)
-        #expect(color(of: clean, at: CGPoint(x: 0.007, y: 0.2)).0 > 0.95)
+        #expect(color(of: clean, at: CGPoint(x: 0.007, y: 0.2)).0 < 0.4)
         #expect(color(of: clean, at: CGPoint(x: 0.993, y: 0.5)).0 < 0.4)
         #expect(color(of: clean, at: CGPoint(x: 0.9, y: 0.54)).0 < 0.4)
+    }
+
+    @Test(arguments: PageLook.allCases)
+    func keepsDarkMarksTouchingEverySide(look: PageLook) {
+        let size = SyntheticPage.size
+        let marks = [CGRect(x: 0, y: 500, width: 12, height: 40), CGRect(x: size.width - 12, y: 500, width: 12, height: 40), CGRect(x: 400, y: 0, width: 40, height: 12), CGRect(x: 400, y: size.height - 12, width: 40, height: 12)]
+        var page = CIImage(color: .white).cropped(to: CGRect(origin: .zero, size: size))
+        for mark in marks { page = CIImage(color: .black).cropped(to: mark).composited(over: page) }
+        let clean = cleaner.render(page, analysis: .sample, look: look)
+        for mark in marks {
+            let point = CGPoint(x: mark.midX / size.width, y: 1 - mark.midY / size.height)
+            #expect(color(of: clean, at: point).0 < 0.2, "mark at \(point)")
+        }
+    }
+
+    @Test func keepsInkJoinedToDarkPixelsAtTheSide() {
+        let size = SyntheticPage.size
+        let paper = CIImage(color: .white).cropped(to: CGRect(origin: .zero, size: size))
+        let side = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 8, height: size.height))
+        let stroke = CIImage(color: .black).cropped(to: CGRect(x: 8, y: 500, width: 22, height: 4))
+        let clean = cleaner.render(stroke.composited(over: side).composited(over: paper), analysis: .sample, look: .gray)
+        #expect(color(of: clean, at: CGPoint(x: 20 / size.width, y: 1 - 502 / size.height)).0 < 0.2)
+    }
+
+    @Test func keepsTheFirstGlyphOfATightlyCroppedLine() throws {
+        let size = SyntheticPage.size
+        let bitmap = try #require(CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        bitmap.setFillColor(gray: 1, alpha: 1)
+        bitmap.fill(CGRect(origin: .zero, size: size))
+        bitmap.textPosition = CGPoint(x: -4, y: 400)
+        let text = NSAttributedString(string: "Paid 12.50", attributes: [NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 32, nil), NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1)])
+        CTLineDraw(CTLineCreateWithAttributedString(text), bitmap)
+        let page = CIImage(cgImage: try #require(bitmap.makeImage()))
+        let clean = cleaner.render(page, analysis: .sample, look: .gray)
+        let bounds = CGRect(x: 0, y: 400, width: 16, height: 30)
+        func ink(in image: CIImage) -> Int {
+            var pixels = [UInt8](repeating: 0, count: 16 * 30)
+            context.render(image, toBitmap: &pixels, rowBytes: 16, bounds: bounds, format: .L8, colorSpace: CGColorSpaceCreateDeviceGray())
+            return pixels.filter { $0 < 128 }.count
+        }
+        let original = ink(in: page)
+        #expect(original > 30)
+        #expect(Double(ink(in: clean)) >= Double(original) * 0.9)
     }
 
     @Test func keepsTheInkBlack() async throws {

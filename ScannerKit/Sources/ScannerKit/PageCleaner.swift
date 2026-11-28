@@ -68,6 +68,7 @@ public struct PageCleaner: Sendable {
     /// Darkens the ink below the knee, for faint pencil and thin strokes.
     private let inkGamma: Double = 1.4
     private let skewSize: CGFloat = 900
+    private let skewEdgeBand: Double = 0.04
     private let inkDarkness: Float = 0.6
     private let colorChroma: Float = 0.12
     private let colorFractionForColor: Double = 0.002
@@ -75,10 +76,6 @@ public struct PageCleaner: Sendable {
     /// Above this, shadow removal could wash out the pictures, so the page is only evened by its paper color.
     private let pictureFractionForPaperColor: Double = 0.15
     private let minimumSkew: Double = 0.15
-    private let edgeSize: CGFloat = 600
-    /// How far in from each side dark areas touching the side are taken for the table or a shadow around the sheet, as a share of the short side.
-    private let edgeBand: Double = 0.04
-    private let edgeDarkness: Float = 0.85
 
     private let context: CIContext
     private let readOrientation: @Sendable (CIImage) async throws -> (PageOrientation, Double?)
@@ -105,7 +102,6 @@ public struct PageCleaner: Sendable {
         var image = page.atOrigin.oriented(analysis.orientation.imageOrientation).atOrigin
         let paper = analysis.pictureFraction >= pictureFractionForPaperColor ? paperColor(of: image) : background(of: image)
         image = whitePaper(divide(image, by: paper))
-        image = whiteningEdges(of: image)
         if abs(analysis.skewDegrees) >= minimumSkew {
             image = rotated(image, degrees: -analysis.skewDegrees)
         }
@@ -183,54 +179,6 @@ public struct PageCleaner: Sendable {
             .applyingFilter("CIGammaAdjust", parameters: ["inputPower": inkGamma])
     }
 
-    // MARK: Edges
-
-    /// Turns white the dark areas that touch a side of the page and stay close to it: the table, the next sheet or a shadow left by the crop.
-    /// What reaches further in, such as a full-bleed header or picture, is kept whole.
-    private func whiteningEdges(of image: CIImage) -> CIImage {
-        let bitmap = Bitmap(image, longSide: edgeSize, context: context)
-        let (width, height) = (bitmap.width, bitmap.height)
-        let band = max(2, Int(Double(min(width, height)) * edgeBand))
-        let isDark = (0..<bitmap.count).map { bitmap.luminance($0) < edgeDarkness }
-        var visited = [Bool](repeating: false, count: bitmap.count)
-        var mask = [UInt8](repeating: 0, count: bitmap.count)
-        let rows: [Int] = (0..<width).flatMap { x -> [Int] in [x, (height - 1) * width + x] }
-        let columns: [Int] = (0..<height).flatMap { y -> [Int] in [y * width, y * width + width - 1] }
-        let borders = rows + columns
-        for seed in borders where isDark[seed] && !visited[seed] {
-            var stack = [seed]
-            var members: [Int] = []
-            var escapes = false
-            visited[seed] = true
-            while let i = stack.popLast() {
-                members.append(i)
-                let (x, y) = (i % width, i / width)
-                if min(x, y, width - 1 - x, height - 1 - y) >= band { escapes = true }
-                for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] where nx >= 0 && ny >= 0 && nx < width && ny < height {
-                    let n = ny * width + nx
-                    if isDark[n] && !visited[n] {
-                        visited[n] = true
-                        stack.append(n)
-                    }
-                }
-            }
-            if !escapes { for i in members { mask[i] = 255 } }
-        }
-        guard mask.contains(255), let provider = CGDataProvider(data: Data(mask) as CFData),
-              let cgMask = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-        else { return image }
-        let extent = image.extent
-        let scaledMask = CIImage(cgImage: cgMask)
-            .applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: 1.5])
-            .cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
-            .clampedToExtent()
-            .transformed(by: CGAffineTransform(scaleX: extent.width / CGFloat(width), y: extent.height / CGFloat(height)))
-            .transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
-            .cropped(to: extent)
-        let white = CIImage(color: .white).cropped(to: extent)
-        return white.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: image, kCIInputMaskImageKey: scaledMask]).cropped(to: extent)
-    }
-
     // MARK: Content
 
     /// Share of the page covered by large dark areas, much darker than the paper.
@@ -292,7 +240,7 @@ public struct PageCleaner: Sendable {
     private func skew(of normalized: CIImage) -> Double {
         let bitmap = Bitmap(normalized, longSide: skewSize, context: context)
         let (width, height) = (bitmap.width, bitmap.height)
-        let band = Int(Double(min(width, height)) * edgeBand)
+        let band = Int(Double(min(width, height)) * skewEdgeBand)
         let ink = (0..<bitmap.count).map { i in
             let (x, y) = (i % width, i / width)
             return min(x, y, width - 1 - x, height - 1 - y) >= band && bitmap.luminance(i) < inkDarkness
