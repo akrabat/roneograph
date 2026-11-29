@@ -28,6 +28,7 @@ enum DocumentVocabulary {
             weakTitles: ["bill", "your bill"],
             labels: [
                 "amount due", "total due", "balance due", "invoice date", "invoice number", "payment terms", "subtotal", "vat", "billing period",
+                "seller", "buyer", "gross",
                 "total ttc", "total ht", "montant ttc", "montant ht", "net à payer", "date de facture", "date de facturation", "échéance", "date d'échéance",
                 "conditions de paiement", "tva", "période de facturation", "rechnungsnummer", "rechnungsdatum", "zahlbar bis", "nettobetrag", "mwst",
                 "umsatzsteuer", "gesamtbetrag", "zahlungsziel", "lieferzeitraum", "abrechnungszeitraum", "fecha de factura", "número de factura",

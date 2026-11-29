@@ -276,6 +276,42 @@ struct DocumentDetectorTests {
         #expect(detector.detect(lines: [line("Garage Leroy et Cie.", y: 0.04, height: 0.03)]).details.issuer == "Garage Leroy et Cie.")
     }
 
+    @Test func aHotelFolioWithATaxCertificateNumberIsAnInvoice() {
+        let document = CorpusDocument("hotel-folio-en", .invoice, issuer: nil, date: nil, """
+        43 9 H Halden
+        7 15 S Seller
+        7 17 S HALDEN HOTEL
+        7 20 S 12 QUAY STREET
+        7 23 S BRAMFORD BR1 2QS
+        7 27 S Buyer
+        7 29 S ELLERY DESIGN LTD
+        65 27 S Room Number 214
+        65 29 S Arrival Date 14/03/2026
+        65 30 S Departure Date 15/03/2026
+        65 40 S Folio No. 55012
+        7 51 S Tax / Certificate # : GB123456789
+        7 53 S CONFIRMATION # 1234567890
+        7 59 S DATE
+        20 59 S DESCRIPTION
+        50 59 S PRICE
+        58 59 S NET
+        65 59 S VAT RATE
+        78 59 S TAX
+        88 59 S GROSS
+        7 60 S 14/03/2026
+        20 60 S ROOM AND BREAKFAST
+        88 60 S 120.00
+        """)
+        let detected = detector.detect(lines: document.lines)
+        #expect(detected.details.documentType == .invoice)
+        #expect(detected.details.issuer == "Halden")
+    }
+
+    @Test(arguments: ["Ihre Rechnung Nr. 4711", "Commercial Invoice No. 1234"])
+    func anInvoiceTitleAfterAnotherWordAndBeforeItsNumberIsStillATitle(heading: String) {
+        #expect(detector.detect(lines: [line(heading, y: 0.1)]).details.documentType == .invoice)
+    }
+
     @Test func takesANameStartingWithAnArticle() {
         let lines = [line("l'Atelier Verdier", y: 0.04, height: 0.03), line("Lorem ipsum", y: 0.5)]
         #expect(detector.detect(lines: lines).details.issuer == "l'Atelier Verdier")
