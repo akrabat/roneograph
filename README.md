@@ -10,6 +10,12 @@ The [manifesto](MANIFESTO.md) says what Roneograph is for and how features are c
 
 [Download Roneograph on the App Store](https://apps.apple.com/app/id6835211020).
 
+## This Fork
+
+This fork on akrabat/roneograph contains updates that I found helpful.
+
+These are merged onto the `rob-changes` branch.
+
 ## What it does
 
 Capturing:
