@@ -285,6 +285,9 @@ enum DocumentVocabulary {
         "inc", "llc", "corp", "sl", "slu", "sau", "spa", "srl", "srls", "sapa", "bv", "nv",
     ]
 
+    /// Signs printed after brand names, never part of the name: "Northwind®" is "Northwind".
+    static let trademarkSigns: Set<Character> = ["®", "©", "™", "℠"]
+
     /// What heads the letters of a state rather than names who sent them.
     static let emblems = [
         "république française", "liberté égalité fraternité", "liberté", "égalité", "fraternité", "repubblica italiana",

@@ -588,7 +588,8 @@ public struct DocumentDetector: Sendable {
         var words: [String] = []
         for token in line.tokens {
             if ["·", "|", "-", "–", "—", "("].contains(token.text) || token.text.hasPrefix("(") { break }
-            words.append(String(token.text))
+            let word = token.text.filter { !DocumentVocabulary.trademarkSigns.contains($0) }
+            if !word.isEmpty { words.append(word) }
         }
         if line.confidence <= 0.5 {
             while words.count > 1, let first = words.first, first.filter(\.isLetter).count <= 1 { words.removeFirst() }

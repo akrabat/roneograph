@@ -45,6 +45,14 @@ struct FileNameFormatTests {
         #expect(name(FileNameFormat(), "Œuvre Straße Москва") == "OEuvre Strasse Москва")
     }
 
+    @Test func dropsTrademarkSigns() {
+        #expect(name(FileNameFormat(), "Certificate Northwind® Suites") == "Certificate Northwind Suites")
+        #expect(name(FileNameFormat(separator: .dash, lowercase: true), "© Lumen™ ℠ Energy®") == "lumen-energy")
+        let format = FileNameFormat(isCustom: true, template: "{ISSUER}® {TYPE}")
+        let details = DocumentDetails(documentType: .invoice, issuer: "Northwind®", date: date)
+        #expect(format.fileName(name: "", details: details, scanDate: scanDate) == "Northwind Invoice")
+    }
+
     @Test func dropsAccentsInACustomFormat() {
         let format = FileNameFormat(isCustom: true, template: "Santé {TYPE} {ISSUER} {NAME}")
         let details = DocumentDetails(documentType: DocumentType(rawValue: "Reçu"), issuer: "Société Générale", date: date)

@@ -44,9 +44,10 @@ public enum FileNamer {
         return candidate
     }
 
-    /// "é" becomes "e", "œ" becomes "oe" and "ß" becomes "ss"; other scripts are kept.
+    /// "é" becomes "e", "œ" becomes "oe" and "ß" becomes "ss"; other scripts are kept and trademark signs are dropped, not turned into "(R)".
     public static func withoutAccents(_ text: String) -> String {
-        text.applyingTransform(StringTransform("Latin-ASCII"), reverse: false) ?? text
+        let text = text.filter { !DocumentVocabulary.trademarkSigns.contains($0) }
+        return text.applyingTransform(StringTransform("Latin-ASCII"), reverse: false) ?? text
     }
 
     public static func isoDate(_ date: Date) -> String {

@@ -165,6 +165,11 @@ struct DocumentDetectorTests {
         #expect(detector.detect(lines: Array(lines.dropFirst()), aspectRatio: 0.36).details.issuer == nil)
     }
 
+    @Test func leavesTrademarkSignsOutOfTheIssuer() {
+        #expect(detector.detect(lines: [line("Northwind® Suites", y: 0.04, height: 0.03), line("Lorem ipsum", y: 0.5)]).details.issuer == "Northwind Suites")
+        #expect(detector.detect(lines: [line("Lumen ™ Énergie©", y: 0.04, height: 0.03), line("Lorem ipsum", y: 0.5)]).details.issuer == "Lumen Énergie")
+    }
+
     @Test func prefersANameWithALegalForm() {
         let lines = [line("Bright Ideas", y: 0.04, height: 0.018), line("LUMEN ÉNERGIE SAS", y: 0.08), line("Lorem ipsum", y: 0.5)]
         #expect(detector.detect(lines: lines).details.issuer == "Lumen Énergie")
